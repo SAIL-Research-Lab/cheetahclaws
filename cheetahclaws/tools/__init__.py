@@ -22,7 +22,9 @@ from typing import Callable, Optional
 
 # ── Re-exports (backward compat) ──────────────────────────────────────────
 
-from cheetahclaws.tools.security import _check_path_allowed, _is_safe_bash  # noqa: F401
+from cheetahclaws.tools.security import (  # noqa: F401
+    _check_path_allowed, _is_safe_bash, _secret_search_excludes,
+)
 
 from cheetahclaws.tools.fs import (  # noqa: F401
     _read, _write, _edit, _multi_edit, _glob,
@@ -507,6 +509,40 @@ TOOL_SCHEMAS = [
 
 # ── Dispatcher (backward-compatible wrapper) ──────────────────────────────
 
+# Built-in tools that take a filesystem path, and the parameters holding it.
+# Every one of these is vetted by `_check_path_allowed` (allowed_root /
+# worktree confinement + credential denylist) before dispatch (#198).  Each
+# tool also checks inside its own function, for callers that use the
+# registry directly.  A missing/empty parameter is left to the tool, which
+# either reports it or falls back to the working directory.
+_PATH_PARAMS: dict[str, tuple[str, ...]] = {
+    "Read":               ("file_path",),
+    "Write":              ("file_path",),
+    "Edit":               ("file_path",),
+    "MultiEdit":          ("file_path",),
+    "NotebookEdit":       ("notebook_path",),
+    "GetDiagnostics":     ("file_path",),
+    "Grep":               ("path",),
+    "Glob":               ("path",),
+    "ReadPDF":            ("file_path",),
+    "ReadImage":          ("file_path",),
+    "ReadSpreadsheet":    ("file_path",),
+    "SummarizeLargeFile": ("file_path",),
+}
+
+
+def _check_tool_paths(name: str, inputs: dict, config: dict) -> Optional[str]:
+    """Return a denial message if any path argument of tool ``name`` is
+    outside the sandbox, else None."""
+    for key in _PATH_PARAMS.get(name, ()):
+        value = inputs.get(key) if isinstance(inputs, dict) else None
+        if isinstance(value, str) and value:
+            denied = _check_path_allowed(value, config)
+            if denied:
+                return denied
+    return None
+
+
 def execute_tool(
     name: str,
     inputs: dict,
@@ -522,10 +558,9 @@ def execute_tool(
     # ambient authorization such as the filesystem sandbox environment or the
     # credential-path denylist.  Keep the wrapper check too as defense in depth
     # for callers that invoke the registry directly.
-    if name == "Read" and inputs.get("file_path"):
-        denied = _check_path_allowed(inputs["file_path"], cfg)
-        if denied:
-            return denied
+    denied = _check_tool_paths(name, inputs, cfg)
+    if denied:
+        return denied
 
     def _check(desc: str) -> bool:
         if permission_mode == "accept-all":
@@ -708,7 +743,10 @@ def _register_builtins() -> None:
                 "Error: Glob requires a non-empty 'pattern' argument "
                 "(e.g. \"**/*.py\")."
                 if not (isinstance(p.get("pattern"), str) and p["pattern"].strip())
-                else _glob(p["pattern"], p.get("path"), c.get("_worktree_cwd"))
+                else _check_tool_paths("Glob", p, c) or _glob(
+                    p["pattern"], p.get("path"), c.get("_worktree_cwd"),
+                    allow=lambda m: _check_path_allowed(str(m), c) is None,
+                )
             ),
             read_only=True, concurrent_safe=True,
         ),
@@ -719,12 +757,13 @@ def _register_builtins() -> None:
                 "Error: Grep requires a non-empty 'pattern' argument "
                 "(the regex to search for)."
                 if not (isinstance(p.get("pattern"), str) and p["pattern"].strip())
-                else _grep(
+                else _check_tool_paths("Grep", p, c) or _grep(
                     p["pattern"], p.get("path"), p.get("glob"),
                     p.get("output_mode", "files_with_matches"),
                     p.get("case_insensitive", False),
                     p.get("context", 0),
                     c.get("_worktree_cwd"),
+                    exclude_names=_secret_search_excludes(),
                 )
             ),
             read_only=True, concurrent_safe=True,
@@ -786,7 +825,7 @@ def _register_builtins() -> None:
         ToolDef(
             name="NotebookEdit",
             schema=_schemas["NotebookEdit"],
-            func=lambda p, c: _notebook_edit(
+            func=lambda p, c: _check_tool_paths("NotebookEdit", p, c) or _notebook_edit(
                 p["notebook_path"], p["new_source"],
                 p.get("cell_id"), p.get("cell_type"),
                 p.get("edit_mode", "replace"),
@@ -796,7 +835,8 @@ def _register_builtins() -> None:
         ToolDef(
             name="GetDiagnostics",
             schema=_schemas["GetDiagnostics"],
-            func=lambda p, c: _get_diagnostics(p["file_path"], p.get("language")),
+            func=lambda p, c: _check_tool_paths("GetDiagnostics", p, c)
+                or _get_diagnostics(p["file_path"], p.get("language")),
             read_only=True, concurrent_safe=True,
         ),
         ToolDef(

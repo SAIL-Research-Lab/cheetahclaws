@@ -477,8 +477,14 @@ model can enter/exit plan mode without interactive friction.
 Plus two security layers that apply regardless of mode:
 
 - **`allowed_root`** (`config.py` default `None`) — if set to a
-  path, restricts file tools (Read / Write / Edit / Glob / Grep) to
-  that subtree.  Null means unrestricted (CLI default).
+  path, restricts every built-in path-taking tool (Read / Write / Edit /
+  MultiEdit / ApplyPatch / NotebookEdit / Grep / Glob / GetDiagnostics /
+  ReadPDF / ReadImage / ReadSpreadsheet / SummarizeLargeFile) to that
+  subtree.  Null means unrestricted (CLI default).  The credential
+  denylist applies either way.  `tools/__init__.py:_PATH_PARAMS` lists
+  each tool's path parameters; `execute_tool()` checks them before the
+  read cache and the permission prompt, and each tool re-checks itself
+  (see [security guide](guides/security.md#file-system-sandbox)).
 - **`shell_policy`** — `allow` (default) / `log` / `deny` for the
   Bash tool.
 
