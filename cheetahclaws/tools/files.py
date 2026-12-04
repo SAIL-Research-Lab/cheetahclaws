@@ -12,6 +12,7 @@ import io
 from pathlib import Path
 
 from cheetahclaws.tool_registry import ToolDef, register_tool
+from cheetahclaws.tools.security import _check_path_allowed
 
 
 _DEFAULT_PDF_MAX_FILE_BYTES = 32 * 1024 * 1024
@@ -73,6 +74,10 @@ def _extract_page_prefix(page, fitz_module, char_cap: int) -> tuple[str, bool]:
 
 def _read_pdf(params: dict, config: dict) -> str:
     """Read text content from a PDF file."""
+    file_path = params["file_path"]
+    denied = _check_path_allowed(file_path, config or {})
+    if denied:
+        return denied
     try:
         import fitz  # pymupdf
     except ImportError:
@@ -82,7 +87,6 @@ def _read_pdf(params: dict, config: dict) -> str:
             "Or: pip install cheetahclaws[files]"
         )
 
-    file_path = params["file_path"]
     pages = params.get("pages")  # e.g. "1-5" or "3" or None (all)
     p = Path(file_path)
 
@@ -199,6 +203,10 @@ def _read_pdf(params: dict, config: dict) -> str:
 
 def _read_image(params: dict, config: dict) -> str:
     """Extract text from an image using OCR."""
+    file_path = params["file_path"]
+    denied = _check_path_allowed(file_path, config or {})
+    if denied:
+        return denied
     try:
         import pytesseract
         from PIL import Image
@@ -212,7 +220,6 @@ def _read_image(params: dict, config: dict) -> str:
             "  Windows: https://github.com/UB-Mannheim/tesseract/wiki"
         )
 
-    file_path = params["file_path"]
     lang = params.get("language", "eng")
     p = Path(file_path)
 
@@ -256,6 +263,9 @@ def ocr_image_bytes(image_bytes: bytes, lang: str = "eng") -> str:
 def _read_excel(params: dict, config: dict) -> str:
     """Read data from Excel (.xlsx) or CSV files."""
     file_path = params["file_path"]
+    denied = _check_path_allowed(file_path, config or {})
+    if denied:
+        return denied
     sheet = params.get("sheet")
     max_rows = min(params.get("max_rows", 100), 500)
     p = Path(file_path)
@@ -625,6 +635,9 @@ def _read_file_for_summary(file_path: str, config: dict) -> str:
     """Read content from a file, dispatching to the right reader based on
     extension. Returns the raw text or a string starting with 'Error:' on
     failure."""
+    denied = _check_path_allowed(file_path, config or {})
+    if denied:
+        return denied
     p = Path(file_path)
     if not p.exists():
         return f"Error: file not found: {file_path}"

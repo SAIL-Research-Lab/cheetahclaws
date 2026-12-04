@@ -862,10 +862,14 @@ def preview_edit(tool_name: str, tool_input: dict, config: Optional[dict] = None
 
 # ── Glob ──────────────────────────────────────────────────────────────────
 
-def _glob(pattern: str, path: str = None, cwd: str = None) -> str:
+def _glob(pattern: str, path: str = None, cwd: str = None, allow=None) -> str:
+    """List paths matching ``pattern`` under ``path``.  ``allow`` (optional)
+    is a predicate on each match; matches it rejects are dropped — used to
+    keep a ``../`` pattern or a symlink from listing outside the sandbox."""
     base = Path(path) if path else (Path(cwd) if cwd else Path.cwd())
     try:
-        matches = sorted(base.glob(pattern))
+        matches = sorted(m for m in base.glob(pattern)
+                         if allow is None or allow(m))
         if not matches:
             return "No files matched"
         return "\n".join(str(m) for m in matches[:500])

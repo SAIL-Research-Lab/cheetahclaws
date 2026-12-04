@@ -815,6 +815,24 @@ def _is_secret_path(resolved: Path) -> bool:
     return False
 
 
+def _secret_search_excludes() -> list[str]:
+    """Basenames a recursive search (Grep) must not descend into or read.
+
+    ``_check_path_allowed`` vets the search root, but a root such as ``~``
+    contains ``~/.aws`` and ``~/.ssh``; without these excludes a recursive
+    grep would print their contents.  Excluding by basename over-excludes a
+    little (any directory called ``.aws``), which is harmless.  Only the
+    dot-named home stores are listed: a basename such as ``root`` (from
+    ``/root``) or ``shadow`` would hide ordinary project directories, and
+    those system paths are root-only anyway.  Empty when
+    CHEETAHCLAWS_FS_NO_SANDBOX=1, matching ``_check_path_allowed``.
+    """
+    if os.environ.get("CHEETAHCLAWS_FS_NO_SANDBOX", "0") == "1":
+        return []
+    names = {p.name for p in (*_SECRET_DIRS, *_SECRET_FILES, _SECRET_SSH_PREFIX)}
+    return sorted(n for n in names if n.startswith("."))
+
+
 def _check_path_allowed(file_path: str, config: dict) -> str | None:
     """Return an error string if file_path is disallowed, else None.
 

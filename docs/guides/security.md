@@ -17,7 +17,7 @@ hardening below kicks in.
 | Local REPL `!command` | Allowed (you typed it) | NUL / length / control-char filter |
 | Bash tool (`Bash`) | LLM-driven, owner-confirmed; process group killed on Ctrl-C / timeout | Hard denylist (`rm -rf /` / `~`, fork bombs, `dd of=/dev/sd…`, `mkfs`, `find / -delete`, …) · opt-in OS sandbox `bash_sandbox` · `bash_scrub_env` |
 | Remote bridge `!cmd` (Telegram / Slack / WeChat / QQ) | **Enabled by default**, owner-only: per-sender allowlist (`<bridge>_allowed_users`, owner auto-bound on first private message) + hard denylist | `CHEETAHCLAWS_BRIDGE_TERMINAL=0` to disable entirely |
-| File I/O (`Read` / `Write` / `Edit`) | CWD-relative, credential paths denied | `allowed_root` config / `CHEETAHCLAWS_FS_NO_SANDBOX=1` |
+| File I/O (`Read` / `Write` / `Edit` / `MultiEdit` / `ApplyPatch` / `NotebookEdit` / `Grep` / `Glob` / `GetDiagnostics` / `ReadPDF` / `ReadImage` / `ReadSpreadsheet` / `SummarizeLargeFile`) | CWD-relative, credential paths denied | `allowed_root` config / `CHEETAHCLAWS_FS_NO_SANDBOX=1` |
 | Plugins (`plugin/loader.py`) | Manifest-driven, runs arbitrary Python; **project** plugins only in trusted folders; git installs show manifest + deps and ask | `CHEETAHCLAWS_DISABLE_PLUGINS=1` / `CHEETAHCLAWS_PLUGIN_ALLOWLIST=…` |
 | Project `.mcp.json` / plugins / hooks | **Not started until you trust the folder** (`/trust`, asked once at REPL start); re-approval when an entry's command changes | `trust_all_projects: true` / `CHEETAHCLAWS_TRUST_ALL=1` restores the old auto-load |
 | `WebFetch` | Public addresses only, re-checked on every redirect (no localhost / LAN / cloud metadata) | `webfetch_allowed_hosts` / `webfetch_allow_private: true` |
@@ -197,9 +197,33 @@ the denylist has no opt-out (by design).
 
 ## File-system sandbox
 
-When `config["allowed_root"]` is set, `Read` / `Write` / `Edit` / `Glob`
-will refuse paths outside that root. This is the strict mode for
-multi-user deployments and is what `cheetahclaws daemon` uses.
+When `config["allowed_root"]` (or a worktree's directory) is set, every
+built-in tool that takes a path refuses paths outside that root. This is
+the strict mode for multi-user deployments and is what `cheetahclaws
+daemon` uses. The check covers:
+
+| Tool | Path parameter |
+|---|---|
+| `Read`, `Write`, `Edit`, `MultiEdit`, `GetDiagnostics` | `file_path` |
+| `ReadPDF`, `ReadImage`, `ReadSpreadsheet`, `SummarizeLargeFile` | `file_path` |
+| `NotebookEdit` | `notebook_path` |
+| `Grep`, `Glob` | `path` (omitted = working directory) |
+| `ApplyPatch` | every file the patch adds, updates, deletes or moves |
+
+The check runs in the dispatcher before the read cache and before any
+permission prompt, so a denied path is refused without asking; each tool
+checks again itself for callers that use the tool registry directly.
+Before v3.5.91 only `Read`, `Write`, `Edit`, `MultiEdit` and `ApplyPatch`
+were checked (#198).
+
+Two cases a path check alone would miss are handled as well:
+
+- **`Glob`** drops every match outside the root or on the denylist, so a
+  `../` pattern or a symlink pointing out of the workspace lists nothing.
+- **`Grep`** never descends into the dot-named credential stores below
+  (`.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`) or reads `.netrc` /
+  `.pgpass`, even when the search root itself is allowed (e.g. `~`).
+  Directories with those names are skipped wherever they appear.
 
 Even without `allowed_root`, a credential denylist is enforced:
 
@@ -213,7 +237,13 @@ Public-by-convention SSH files (`~/.ssh/config`, `known_hosts`,
 `authorized_keys`) are still readable.
 
 Set `CHEETAHCLAWS_FS_NO_SANDBOX=1` to disable the denylist (e.g. when
-intentionally auditing your own keys).
+intentionally auditing your own keys). It also lifts `Grep`'s
+credential-directory excludes. It does not lift `allowed_root`.
+
+**Plugin authors:** the dispatcher only knows the built-in tools' path
+parameters. A plugin tool that opens a path should call
+`cheetahclaws.tools.security._check_path_allowed(path, config)` first and
+return its message if it is not `None`.
 
 ## Web UI
 

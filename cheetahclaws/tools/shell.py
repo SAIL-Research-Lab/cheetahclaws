@@ -347,7 +347,10 @@ def _grep(
     case_insensitive: bool = False,
     context: int = 0,
     cwd: str = None,
+    exclude_names: list[str] | None = None,
 ) -> str:
+    """Search file contents.  ``exclude_names`` are file/directory basenames
+    never searched (credential stores; see ``_secret_search_excludes``)."""
     use_rg = _has_rg()
     # grep needs its own flags: it rejects ripgrep's --no-heading outright, and
     # without -r it won't descend into a directory. -E keeps the regex dialect
@@ -365,6 +368,11 @@ def _grep(
             cmd += ["-C", str(context)]
     if glob:
         cmd += (["--glob", glob] if use_rg else ["--include", glob])
+    for name in exclude_names or ():
+        # rg: a negated glob without '/' matches the basename at any depth,
+        # for files and directories alike.  grep needs both flags.
+        cmd += (["--glob", f"!{name}"] if use_rg
+                else [f"--exclude-dir={name}", f"--exclude={name}"])
     cmd += ["-e", pattern]
     cmd.append(path or cwd or str(Path.cwd()))
     try:
