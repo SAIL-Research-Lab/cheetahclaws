@@ -512,6 +512,14 @@ call and records usage after.  Budgets are:
 - `daily_token_budget`, `daily_cost_budget` — aggregated across all
   sessions for today.
 
+Cost comes from `providers.calc_cost()`; it and `output_room()` read rates
+through one helper, `providers.model_rates()`, so the recorded cost and the
+budget check always agree.  Lookup order: the `COSTS` row (by provider-stripped
+id, then bare model name, so `openrouter/openai/gpt-5` prices as `gpt-5`) →
+the optional `llm-prices` package for Anthropic / OpenAI / Gemini models only
+(`pricing` extra; any failure falls through) → `$0`.  A `COSTS` row always
+wins, so a package upgrade never changes a price fixed there.
+
 All four default to `None` (unlimited) in `config.DEFAULTS`.  When
 exceeded, `agent.run()` yields a `TextChunk("[Quota exceeded — …]")`
 and breaks the loop.  Long-running / autonomous workflows should turn
