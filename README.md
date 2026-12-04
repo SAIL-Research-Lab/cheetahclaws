@@ -62,13 +62,23 @@ For more news, see [here](docs/news.md).
 
 ---
 
-## Sponsor
+## Sponsors
 
-<div align="center">
-  <a href="https://www.atlascloud.ai/">
-    <img src="https://github.com/SAIL-Research-Lab/cheetahclaws/blob/main/docs/sponsors/atlas_cloud/ATLAS_CLOUD_LOGO_BLACK.svg" alt="Atlas Cloud" width="180"> 
-  </a>
-</div>
+<p align="center">
+  <a href="https://www.pegasus-ai.cn/"><img
+    src="https://raw.githubusercontent.com/SAIL-Research-Lab/cheetahclaws/main/docs/sponsors/pegasus-ai/pegasus.png"
+    alt="Pegasus AI"
+    width="150"
+    align="middle"
+  ></a>
+  &emsp;&emsp;&emsp;&emsp;
+  <a href="https://www.atlascloud.ai/"><img
+    src="https://raw.githubusercontent.com/SAIL-Research-Lab/cheetahclaws/main/docs/sponsors/atlas_cloud/ATLAS_CLOUD_LOGO_BLACK.svg"
+    alt="Atlas Cloud"
+    width="180"
+    align="middle"
+  ></a>
+</p>
 
 ---
 
