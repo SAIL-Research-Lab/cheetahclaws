@@ -287,6 +287,7 @@ pip install ".[ocr]"        # image OCR (pytesseract)
 pip install ".[trading]"    # trading agent (yfinance, rank-bm25)
 pip install ".[qq]"         # QQ bot bridge (qq-botpy)
 pip install ".[litellm]"    # AWS Bedrock / Azure / Vertex auth via litellm
+pip install ".[pricing]"    # list prices for new Anthropic/OpenAI/Gemini models (llm-prices)
 pip install ".[all]"        # everything above
 ```
 

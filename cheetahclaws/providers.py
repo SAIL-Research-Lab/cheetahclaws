@@ -296,14 +296,43 @@ PROVIDERS: dict[str, dict] = {
     },
 }
 
-# Cost per million tokens (approximate, fallback to 0 for unknown)
+# Cost per million tokens (input, output), USD.  Lookup order in
+# model_rates(): this table first, then the optional `llm-prices` package
+# (pip install cheetahclaws[pricing]) for Anthropic / OpenAI / Gemini models
+# missing here, then $0.  A row here always wins, so a price fixed in this
+# table is never overridden by a package upgrade.  Every model offered in
+# PROVIDERS above should have a row; first-party rows are vendor list prices
+# (checked 2026-12-03).
 COSTS = {
-    "claude-opus-4-6":          (15.0, 75.0),
+    # Anthropic
+    "claude-opus-4-6":          (5.0,  25.0),
     "claude-sonnet-4-6":        (3.0,  15.0),
-    "claude-haiku-4-5-20251001": (0.8,  4.0),
+    "claude-haiku-4-5":         (1.0,   5.0),
+    "claude-haiku-4-5-20251001": (1.0,  5.0),
+    "claude-opus-4-5":          (5.0,  25.0),
+    "claude-sonnet-4-5":        (3.0,  15.0),
+    "claude-3-5-sonnet-20241022": (3.0, 15.0),
+    "claude-3-5-haiku-20241022":  (0.8,  4.0),
+    # OpenAI
+    "gpt-5.4":                  (2.5,  15.0),
+    "gpt-5":                    (1.25, 10.0),
+    "gpt-5-mini":               (0.25,  2.0),
+    "gpt-5-nano":               (0.05,  0.4),
+    "gpt-4.1":                  (2.0,   8.0),
+    "gpt-4.1-mini":             (0.4,   1.6),
+    "gpt-4-turbo":              (10.0, 30.0),
     "gpt-4o":                   (2.5,  10.0),
     "gpt-4o-mini":              (0.15,  0.6),
+    "o4-mini":                  (1.1,   4.4),
+    "o3":                       (2.0,   8.0),
     "o3-mini":                  (1.1,   4.4),
+    "o1":                       (15.0, 60.0),
+    "o1-mini":                  (1.1,   4.4),
+    # Google
+    "gemini-2.5-pro":           (1.25, 10.0),
+    "gemini-2.5-flash":         (0.3,   2.5),
+    "gemini-2.0-flash-lite":    (0.075, 0.3),
+    "gemini-1.5-flash":         (0.075, 0.3),
     "gemini-2.0-flash":         (0.075, 0.3),
     "gemini-1.5-pro":           (1.25,  5.0),
     "gemini-2.5-pro-preview-03-25": (1.25, 10.0),
@@ -781,18 +810,83 @@ def get_api_key(provider_name: str, config: dict) -> str:
     return prov.get("api_key", "")
 
 
+_LIST_PRICED = ("anthropic", "openai", "google")
+
+
+def _costs_row(model: str):
+    """The COSTS row for *model*, or None.
+
+    Try the provider-stripped ID first ("meta/llama-3.3-70b-instruct" for
+    nim/), then the bare model name — the latter is what prices gateway
+    routes like openrouter/deepseek/deepseek-v4-flash, which would otherwise
+    report $0.00 and sail straight past the cost budget in
+    quota.record_usage.
+    """
+    return COSTS.get(bare_model(model)) or COSTS.get(lookup_model_key(model))
+
+
+def _list_price(model: str):
+    """List price row from llm-prices for an Anthropic, OpenAI or Gemini model.
+
+    The fallback for first-party models COSTS does not list yet (a model
+    released after this version), so they do not silently price at $0.00
+    and slip past the cost budget.  llm-prices is optional (the `pricing`
+    extra) and carries dated, source-cited list prices.  Other providers
+    (NIM's free tier, DeepSeek, Moonshot, Qwen, ...) are never priced from
+    it.  Returns None when the package is missing, fails, or does not list
+    the model as a first-party one.
+    """
+    try:
+        import llm_prices
+        row = llm_prices.lookup(lookup_model_key(model))
+        if row is None or row.provider not in _LIST_PRICED:
+            return None
+        if row.input is None or row.output is None:
+            return None
+        return row
+    except Exception:
+        # Missing package, or an incompatible future release: cost math
+        # must never take down a turn.  Fall back to COSTS / $0.
+        return None
+
+
+def model_rates(model: str) -> tuple[float, float]:
+    """(input, output) USD per 1M tokens for *model*: its COSTS row, else its
+    llm-prices list price, else (0.0, 0.0).  calc_cost() and
+    quota.output_room() both go through here, so the recorded cost and the
+    budget check always agree."""
+    row = _costs_row(model)
+    if row is not None:
+        return row
+    lp = _list_price(model)
+    if lp is not None:
+        return float(lp.input), float(lp.output)
+    return (0.0, 0.0)
+
+
 def calc_cost(model: str, in_tok: int, out_tok: int,
               cache_read_tok: int = 0, cache_write_tok: int = 0) -> float:
     """Estimate USD cost. Anthropic reports cached tokens separately from
     input_tokens, priced at 0.1x (read) / 1.25x (write) of the input rate —
     omitting them would silently under-report spend once prompt caching is
-    active."""
-    # Try the provider-stripped ID first ("meta/llama-3.3-70b-instruct" for
-    # nim/), then the bare model name — the latter is what prices gateway
-    # routes like openrouter/deepseek/deepseek-v4-flash, which would otherwise
-    # report $0.00 and sail straight past the cost budget in
-    # quota.record_usage.
-    ic, oc = COSTS.get(bare_model(model)) or COSTS.get(lookup_model_key(model), (0.0, 0.0))
+    active. Models priced from llm-prices use their published cache rates."""
+    if _costs_row(model) is None:
+        lp = _list_price(model)
+        if lp is not None:
+            ic, oc = float(lp.input), float(lp.output)
+            try:
+                cr = lp.cache_read
+                cw = lp.rate("cache_write", "5m")
+            except Exception:
+                cr = cw = None
+            cr = float(cr) if cr is not None else ic * 0.1
+            cw = float(cw) if cw is not None else ic * 1.25
+            cache = cache_read_tok * cr + cache_write_tok * cw
+            return (in_tok * ic + out_tok * oc + cache) / 1_000_000
+    ic, oc = model_rates(model)
+    cache = (cache_read_tok * 0.1 + cache_write_tok * 1.25) * ic
+    return (in_tok * ic + out_tok * oc + cache) / 1_000_000
+    ic, oc = model_rates(model)
     cache = (cache_read_tok * 0.1 + cache_write_tok * 1.25) * ic
     return (in_tok * ic + out_tok * oc + cache) / 1_000_000
 

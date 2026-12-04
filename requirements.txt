@@ -16,6 +16,10 @@ prompt_toolkit>=3.0.43 # interactive REPL: typing-time completion (/model picker
 # Multi-provider LLM routing: pip install cheetahclaws[litellm]
 #   litellm>=1.60.0,<2.0.0
 
+# List prices for Anthropic/OpenAI/Gemini models missing from COSTS:
+#   pip install cheetahclaws[pricing]
+#   llm-prices>=1.8.0,<2
+
 # ── Voice STT backends (choose one) ─────────────────────────────────────
 #   pip install faster-whisper     # local Whisper, fastest  (recommended)
 #   pip install openai-whisper     # local Whisper, original
