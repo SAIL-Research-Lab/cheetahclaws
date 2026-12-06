@@ -212,6 +212,7 @@ _COIN_IDS = {
     "DOGE": "dogecoin", "DOT": "polkadot", "AVAX": "avalanche-2",
     "MATIC": "matic-network", "LINK": "chainlink", "UNI": "uniswap",
     "LTC": "litecoin", "ATOM": "cosmos", "NEAR": "near",
+    "XNO": "nano",  # Nano trades as XNO; its CoinGecko id is "nano"
 }
 
 

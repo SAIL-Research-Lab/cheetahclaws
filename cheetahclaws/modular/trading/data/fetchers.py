@@ -211,6 +211,7 @@ _CRYPTO_IDS: dict[str, str] = {
     "LTC": "litecoin", "ATOM": "cosmos", "NEAR": "near",
     "ARB": "arbitrum", "OP": "optimism", "APT": "aptos",
     "SUI": "sui", "SEI": "sei-network",
+    "XNO": "nano",  # Nano trades as XNO; its CoinGecko id is "nano"
 }
 
 
