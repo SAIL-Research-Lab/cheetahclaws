@@ -288,6 +288,11 @@ Place a `.mcp.json` file in your project directory **or** edit `~/.cheetahclaws/
     "sap-jira": {
       "type": "http",
       "url": "https://jira.example.com/mcp"
+    },
+    "floo": {
+      "type": "http",
+      "url": "https://api.getfloo.com/mcp",
+      "headers": {"Authorization": "Bearer $FLOO_KEY"}
     }
   }
 }
