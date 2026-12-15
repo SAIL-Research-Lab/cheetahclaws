@@ -1680,3 +1680,88 @@ def test_keenable_status_line_names_both_opt_ins():
     from cheetahclaws.research.sources import SOURCES
     (req,) = SOURCES["keenable"].requires_env
     assert "KEENABLE_API_KEY" in req and "KEENABLE_KEYLESS" in req
+
+
+class _FakeWebRouter:
+    instances: list = []
+
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+        self.calls = []
+        _FakeWebRouter.instances.append(self)
+
+    def search(self, query, **kwargs):
+        from types import SimpleNamespace
+        self.calls.append((query, kwargs))
+        return SimpleNamespace(results=[
+            SimpleNamespace(title="A", url="https://a.example/1", description="", content="x" * 900),
+            SimpleNamespace(title="B", url="https://b.example/2", description="desc", content="body"),
+            SimpleNamespace(title="", url="https://c.example/3", description="d", content=""),
+        ])
+
+
+@pytest.fixture
+def fake_webrouter(monkeypatch):
+    web_router = pytest.importorskip("web_router")
+    from cheetahclaws.research.sources import webrouter
+    _FakeWebRouter.instances = []
+    monkeypatch.setattr(web_router, "WebRouter", _FakeWebRouter)
+    monkeypatch.setattr(webrouter, "_router", None)
+    return _FakeWebRouter
+
+
+def test_webrouter_skips_without_opt_in(monkeypatch):
+    from cheetahclaws.research.sources import SourceSkipped, webrouter
+    monkeypatch.delenv("WEBROUTER_ENABLED", raising=False)
+    with pytest.raises(SourceSkipped):
+        webrouter.search("q", 5, {})
+
+
+def test_webrouter_is_keyless_and_maps_results(monkeypatch, fake_webrouter):
+    from cheetahclaws.research.sources import webrouter
+    monkeypatch.setenv("WEBROUTER_ENABLED", "1")
+    monkeypatch.setenv("TAVILY_API_KEY", "tavily-key")  # must never be read by WebRouter
+    rs = webrouter.search("q", 50, {})
+    router = fake_webrouter.instances[0]
+    assert router.kwargs == {"use_environment": False}
+    query, kwargs = router.calls[0]
+    assert query == "q"
+    assert kwargs["max_results"] == 20
+    assert kwargs["data_apis"] is False
+    assert kwargs["timeout"] == webrouter._TIMEOUT_S
+    assert [r.url for r in rs] == ["https://a.example/1", "https://b.example/2"]
+    assert len(rs[0].snippet) == 500
+    assert rs[1].snippet == "desc"
+    assert all(r.source == "webrouter" and r.domain == "web" for r in rs)
+
+
+def test_webrouter_config_opt_in_and_one_router(monkeypatch, fake_webrouter):
+    from cheetahclaws.research.sources import webrouter
+    monkeypatch.delenv("WEBROUTER_ENABLED", raising=False)
+    webrouter.search("one", 5, {"webrouter_enabled": True})
+    webrouter.search("two", 5, {"webrouter_enabled": True})
+    assert len(fake_webrouter.instances) == 1
+    assert [q for q, _ in fake_webrouter.instances[0].calls] == ["one", "two"]
+
+
+def test_webrouter_not_installed_skips(monkeypatch):
+    import builtins
+    from cheetahclaws.research.sources import SourceSkipped, webrouter
+    monkeypatch.setenv("WEBROUTER_ENABLED", "1")
+    monkeypatch.setattr(webrouter, "_router", None)
+    real_import = builtins.__import__
+
+    def no_webrouter(name, *args, **kwargs):
+        if name == "web_router":
+            raise ImportError(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", no_webrouter)
+    with pytest.raises(SourceSkipped, match="cheetahclaws\\[webrouter\\]"):
+        webrouter.search("q", 5, {})
+
+
+def test_webrouter_is_optional_web_source():
+    from cheetahclaws.research.sources import SOURCES
+    assert SOURCES["webrouter"].tier == "optional"
+    assert SOURCES["webrouter"].domains == ["web"]
