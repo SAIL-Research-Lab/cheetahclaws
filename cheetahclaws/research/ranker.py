@@ -34,6 +34,7 @@ _CALIBRATION: dict[str, float] = {
     "sec_edgar":         1.0,
     "tavily":            1.0,
     "brave":             1.0,
+    "searchapi":         1.0,
     "stackoverflow":     100.0,
     "huggingface":       100.0,     # upvotes + comments
     "alphaxiv":          1.0,       # no native engagement → recency wins

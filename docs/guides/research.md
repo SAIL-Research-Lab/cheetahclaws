@@ -1,6 +1,6 @@
 # Research — multi-source topic research
 
-`/research <topic>` fans out to up to **22 sources** in parallel, ranks
+`/research <topic>` fans out to up to **23 sources** in parallel, ranks
 results by real engagement (citations, stars, upvotes, points, USD
 volume, HF paper upvotes, Twitter likes, B站播放, 微博赞, 小红书赞, 知乎赞),
 dedupes cross-source, and optionally asks the active model to
@@ -42,7 +42,7 @@ information on an academic, technical, financial, news, or social topic.
 /reports path 3                  # print file path
 ```
 
-No configuration required — 13 of 22 sources work out of the box.
+No configuration required — 13 of 23 sources work out of the box.
 
 ## Sources
 
@@ -71,6 +71,7 @@ No configuration required — 13 of 22 sources work out of the box.
 | **Tavily** | web, news, tech, finance, academic | `TAVILY_API_KEY` | 1000 req/month free |
 | **Brave Search** | web, news, tech, finance | `BRAVE_API_KEY` | 2000 req/month free |
 | **Keenable** | web | `KEENABLE_API_KEY`, or `KEENABLE_KEYLESS=1` for the keyless endpoint | Keyless: no account, rate-limited per IP ([limits](https://docs.keenable.ai/authentication)). Queries are logged and stored by Keenable with or without a key, and its terms allow using them to improve and train its products; only an Enterprise zero-data-retention plan differs ([data policy](https://docs.keenable.ai/data-privacy)). Keyless calls identify themselves as `CheetahClaws` (`X-Keenable-Title`, required by the endpoint) |
+| **SearchApi** | web | `SEARCHAPI_API_KEY` | Google web results from [SearchApi](https://www.searchapi.io/docs/google), up to 10 per query. Each query (and each sub-query after expansion) uses one request. Some links are Google redirects; the site name is then added to the title |
 | **Twitter / X** | social, news | `X_API_BEARER_TOKEN` (or `TWITTER_BEARER_TOKEN`) | v2 recent-search, 7d window, rate-limited per tier |
 | **知乎 Zhihu** | social, tech, finance, news | `ZHIHU_COOKIE` | Paste `d_c0; z_c0` from browser; Zhihu blocks anonymous API |
 | **微博 Weibo** | social, news | `WEIBO_COOKIE` | Paste `SUB; SUBP` from m.weibo.cn after logging in; the mobile API returns `ok: -100` anonymously |
@@ -141,6 +142,7 @@ can honor a date filter translates it to its native syntax:
 | SEC EDGAR | `dateRange=custom&startdt=YYYY-MM-DD&enddt=YYYY-MM-DD` |
 | Tavily | `start_published_date` / `end_published_date` in POST body |
 | Brave | `freshness=pd\|pw\|pm\|py` (best match to range duration) |
+| SearchApi | `time_period_min=MM/DD/YYYY&time_period_max=MM/DD/YYYY` |
 | Twitter / X | `start_time=ISO&end_time=ISO` params |
 | Google Scholar | Client-side filter on year |
 | Serply Scholar | `as_ylo=YYYY&as_yhi=YYYY` (Scholar's year filter) |
@@ -223,7 +225,7 @@ without waiting for or paying for an LLM synthesis round trip.
 Broad topics ("frontier LLM benchmarks", "AI agent frameworks") have many
 angles — a single query misses most. `--expand [N]` asks the active model
 for N distinct subqueries (N defaults to 4, capped at 6), runs each in
-parallel across all 22 sources, then merges into a single ranked set
+parallel across all 23 sources, then merges into a single ranked set
 before synthesis.
 
 Example expansion for `frontier LLM benchmarks`:
@@ -305,7 +307,7 @@ Subscription ID format:
   `90d`, `6m`, `1y`)
 
 Each weekly run:
-1. Fans out to all 22 sources
+1. Fans out to all 23 sources
 2. Filters by the window you picked
 3. Renders the cross-platform attention heat table + sparkline
 4. Writes a saved report (under `~/.cheetahclaws/research_reports/`)
