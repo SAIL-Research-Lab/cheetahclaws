@@ -1680,3 +1680,122 @@ def test_keenable_status_line_names_both_opt_ins():
     from cheetahclaws.research.sources import SOURCES
     (req,) = SOURCES["keenable"].requires_env
     assert "KEENABLE_API_KEY" in req and "KEENABLE_KEYLESS" in req
+
+
+_SEARCHAPI_GET = "cheetahclaws.research.sources.searchapi.get"
+_SEARCHAPI_OK = {"search_metadata": {"status": "Success"}}
+
+
+def _searchapi(answer, **kwargs):
+    from cheetahclaws.research.sources import searchapi
+    with mock.patch(_SEARCHAPI_GET, return_value=answer) as g:
+        return searchapi.search("q", config={"searchapi_api_key": "k"}, **kwargs), g
+
+
+def test_searchapi_skips_without_key(monkeypatch):
+    from cheetahclaws.research.sources import SOURCES, SourceSkipped, searchapi
+    monkeypatch.delenv("SEARCHAPI_API_KEY", raising=False)
+    with mock.patch(_SEARCHAPI_GET) as g, pytest.raises(SourceSkipped):
+        searchapi.search("q", 5, {})
+    g.assert_not_called()
+    assert SOURCES["searchapi"].tier == "optional"
+    assert SOURCES["searchapi"].domains == ["web"]
+
+
+def test_searchapi_request_and_mapping():
+    goto = "https://www.google.com/goto?url=abc"
+    rs, g = _searchapi({**_SEARCHAPI_OK, "organic_results": [
+        {"title": "A", "link": "https://a.example/1", "domain": "a.example",
+         "snippet": "x" * 900, "date": "Jan 8, 2024"},
+        {"title": "B", "link": goto, "domain": "www.b.example"},
+        {"title": "C", "link": goto + "d"},
+        {"title": "", "link": "https://d.example"},
+        {"title": "E", "link": "javascript:alert(1)"},
+        None,
+    ]})
+    assert g.call_args.args == ("https://www.searchapi.io/api/v1/search",)
+    assert g.call_args.kwargs["params"] == {"engine": "google", "q": "q"}
+    assert g.call_args.kwargs["headers"] == {"Authorization": "Bearer k"}
+    assert [(r.title, r.url) for r in rs] == [
+        ("A", "https://a.example/1"), ("B (b.example)", goto), ("C", goto + "d")]
+    assert len(rs[0].snippet) == 500
+    assert [r.published for r in rs] == ["2024-01-08", "", ""]
+    assert all(r.source == "searchapi" and r.domain == "web" for r in rs)
+
+
+def test_searchapi_trims_to_limit():
+    rows = [{"title": str(i), "link": f"https://a.example/{i}"} for i in range(8)]
+    rs, _ = _searchapi({**_SEARCHAPI_OK, "organic_results": rows}, limit=3)
+    assert [r.title for r in rs] == ["0", "1", "2"]
+
+
+def test_searchapi_forwards_time_range():
+    from datetime import datetime, timezone
+    from cheetahclaws.research.time_range import TimeRange
+    since = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    until = datetime(2026, 11, 30, tzinfo=timezone.utc)
+    for tr, want in [
+        (TimeRange(since=since, until=until),
+         {"time_period_min": "11/01/2026", "time_period_max": "11/30/2026"}),
+        (TimeRange(since=since), {"time_period_min": "11/01/2026"}),
+        (TimeRange(until=until), {"time_period_max": "11/30/2026"}),
+        (TimeRange(), {}),
+    ]:
+        _, g = _searchapi({**_SEARCHAPI_OK, "organic_results": []}, time_range=tr)
+        assert g.call_args.kwargs["params"] == {"engine": "google", "q": "q", **want}
+
+
+def test_searchapi_relative_dates():
+    from datetime import datetime, timedelta, timezone
+    from cheetahclaws.research.sources.searchapi import _published
+    now = datetime.now(timezone.utc)
+    got = datetime.strptime(_published("3 days ago"), "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    assert timedelta(days=2) < now - got < timedelta(days=5)
+    assert _published("1 year ago")
+    assert [_published(d) for d in ("", "yesterday", "99999999999 years ago")] == ["", "", ""]
+
+
+@pytest.mark.parametrize("extra", [
+    {"error": "Google didn't return any results."},
+    {"organic_results": []},
+    {},
+])
+def test_searchapi_no_results_is_empty(extra):
+    assert _searchapi({**_SEARCHAPI_OK, **extra})[0] == []
+
+
+@pytest.mark.parametrize("answer", [
+    None,
+    [],
+    {},
+    {"error": "Google didn't return any results."},
+    {"organic_results": []},
+    {"search_metadata": {"status": "Processing"}},
+    {**_SEARCHAPI_OK, "error": "secret detail", "organic_results": [
+        {"title": "A", "link": "https://a.example"}]},
+    {**_SEARCHAPI_OK, "organic_results": 5},
+    {**_SEARCHAPI_OK, "organic_results": [{"title": "A"}]},
+])
+def test_searchapi_bad_answer_raises(answer):
+    from cheetahclaws.research.sources.searchapi import SearchApiError
+    with pytest.raises(SearchApiError) as e:
+        _searchapi(answer)
+    assert "secret detail" not in str(e.value)
+
+
+@pytest.mark.parametrize("key", ["se\ncret", "se cret", "secr\u00e9t"])
+def test_searchapi_never_quotes_a_malformed_key(key):
+    from cheetahclaws.research.sources import searchapi
+    with mock.patch(_SEARCHAPI_GET) as g, pytest.raises(searchapi.SearchApiError) as e:
+        searchapi.search("q", 5, {"searchapi_api_key": key})
+    g.assert_not_called()
+    assert key not in str(e.value)
+
+
+def test_searchapi_results_are_not_ranked_as_zero_engagement():
+    from cheetahclaws.research import ranker
+    from cheetahclaws.research.types import Result
+    ours, brave = ranker.rank([
+        Result(source=s, title="t", url=f"https://{s}.example")
+        for s in ("searchapi", "brave")])
+    assert ours.engagement_score == brave.engagement_score > 0
