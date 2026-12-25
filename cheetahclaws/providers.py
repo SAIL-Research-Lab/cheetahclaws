@@ -195,7 +195,7 @@ PROVIDERS: dict[str, dict] = {
     },
     # TrustedRouter: LLM router with 700+ models behind one OpenAI-compatible
     # endpoint; its gateways run in attested confidential computing. Get a key at
-    # https://trustedrouter.com/console/api-keys. Model IDs are <vendor>/<model>
+    # https://trustedrouter.com/console/api-keys?utm_source=cheetahclaws. Model IDs are <vendor>/<model>
     # paths (full list at GET https://api.trustedrouter.com/v1/models), passed
     # through verbatim after the first segment:
     #   /model trustedrouter/deepseek/deepseek-v4-flash
@@ -203,6 +203,7 @@ PROVIDERS: dict[str, dict] = {
         "type":       "openai",
         "api_key_env": "TRUSTEDROUTER_API_KEY",
         "base_url":   "https://api.trustedrouter.com/v1",
+        "default_headers": {"X-Title": "CheetahClaws"},  # app name, sent as is
         "context_limit": 128000,
         "max_completion_tokens": 16384,
         "models": [
@@ -1806,7 +1807,12 @@ def stream_openai_compat(
 ) -> Generator:
     """Stream from any OpenAI-compatible API. Yields TextChunk, then AssistantTurn."""
     from openai import OpenAI
-    client = OpenAI(api_key=api_key or "dummy", base_url=base_url)
+    client_kwargs: dict = {}
+    # Fixed per-provider headers, for the entries that declare them.
+    _headers = PROVIDERS.get(config.get("_provider_name") or "", {}).get("default_headers")
+    if _headers:
+        client_kwargs["default_headers"] = _headers
+    client = OpenAI(api_key=api_key or "dummy", base_url=base_url, **client_kwargs)
 
     oai_messages = [{"role": "system", "content": system}] + messages_to_openai(messages)
 

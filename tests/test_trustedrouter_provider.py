@@ -139,3 +139,15 @@ def test_trustedrouter_uses_max_tokens_and_its_own_cap(monkeypatch):
     kwargs = captured["kwargs"]
     assert "max_completion_tokens" not in kwargs
     assert kwargs["max_tokens"] <= PROVIDERS["trustedrouter"]["max_completion_tokens"]
+
+
+def test_only_trustedrouter_requests_carry_the_app_title(monkeypatch):
+    captured = _capture_request(monkeypatch)
+
+    list(stream("trustedrouter/deepseek/deepseek-v4-flash", "sys", [], [],
+                {"trustedrouter_api_key": "k"}))
+    assert captured["client"]["default_headers"] == {"X-Title": "CheetahClaws"}
+
+    list(stream("openrouter/deepseek/deepseek-v4-flash", "sys", [], [],
+                {"openrouter_api_key": "k"}))
+    assert "default_headers" not in captured["client"]
