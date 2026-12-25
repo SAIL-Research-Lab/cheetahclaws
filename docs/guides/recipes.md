@@ -97,11 +97,12 @@ The answer is cached for the process, per model: an endpoint that serves
 several models gives each one its own window, and the lookup costs one request
 rather than one per call.
 
-Not every server reports a limit. vLLM does (`max_model_len`); **llama-server
-and LiteLLM proxies do not**, and some endpoints have no `/v1/models` at all. In
-those cases CheetahClaws asks once, remembers that there was no answer (a failed
+Not every server reports a limit. vLLM does (`max_model_len`), and so do
+gateways that list `context_length` (the OpenRouter format) and LiteLLM proxies
+that list `max_input_tokens`. **llama-server does not**, and some endpoints have
+no `/v1/models` at all. In those cases CheetahClaws asks once, remembers that there was no answer (a failed
 request is retried after 30 seconds), and falls back to the provider default
-(128k, or the smallest limit the endpoint reported for another model). If
+(128k, or the smallest `max_model_len` the endpoint reported for another model). If
 your model's window is smaller than that, set it yourself:
 
 ```
