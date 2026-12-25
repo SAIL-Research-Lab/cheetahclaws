@@ -141,3 +141,42 @@ def test_backfills_smallest_limit_as_provider_default(endpoint):
     _fetch_custom_model_limit(URL, "undescribed", "k")
 
     assert _providers.PROVIDERS["custom"]["context_limit"] == 32768
+
+
+@pytest.mark.parametrize("entry, expected", [
+    ({"context_length": 1048576}, 1048576),
+    ({"max_input_tokens": 200000}, 200000),
+    # The server's own limit wins over the model's advertised one.
+    ({"max_model_len": 32768, "context_length": 131072}, 32768),
+    ({"max_model_len": None, "context_length": 65536}, 65536),
+])
+def test_reads_gateway_limit_fields(endpoint, entry, expected):
+    state, calls = endpoint
+    state["models"] = [{"id": "m", **entry}]
+
+    for lookup in ("m", "custom/m"):
+        assert _fetch_custom_model_limit(URL, lookup, "k") == expected
+    assert len(calls) == 1
+
+
+def test_gateway_catalog_does_not_lower_the_provider_default(endpoint):
+    state, _ = endpoint
+    default = _providers.PROVIDERS["custom"]["context_limit"]
+    state["models"] = [
+        {"id": "in-use", "context_length": 1048576},
+        {"id": "tiny", "context_length": 4096},
+    ]
+
+    assert _fetch_custom_model_limit(URL, "in-use", "k") == 1048576
+    assert _providers.PROVIDERS["custom"]["context_limit"] == default
+
+
+def test_malformed_entry_does_not_hide_the_others(endpoint):
+    state, _ = endpoint
+    state["models"] = [
+        {"id": "odd", "context_length": "unknown"},
+        {"id": "m", "context_length": 65536},
+    ]
+
+    assert _fetch_custom_model_limit(URL, "m", "k") == 65536
+    assert _fetch_custom_model_limit(URL, "odd", "k") is None

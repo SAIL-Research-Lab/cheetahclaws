@@ -596,9 +596,22 @@ def _cached_custom_limit(cache: dict[str, int], model: str) -> int | None:
     return None
 
 
+def _listed_limit(entry: dict, *fields: str) -> int | None:
+    """First positive integer among `fields` of a /v1/models entry."""
+    for field in fields:
+        try:
+            value = int(entry.get(field) or 0)
+        except (TypeError, ValueError):
+            continue  # one malformed row must not hide the others
+        if value > 0:
+            return value
+    return None
+
+
 def _fetch_custom_model_limit(base_url: str, model: str, api_key: str) -> int | None:
     """Query /v1/models on a custom (vLLM/etc.) endpoint for the TOTAL context
-    window (max_model_len). Returns None on any failure. Results cached per
+    window: max_model_len or context_window, else the context_length of
+    OpenRouter-style catalogs or LiteLLM's max_input_tokens. Returns None on any failure. Results cached per
     base_url. Also backfills PROVIDERS['custom']['context_limit'] in-memory the
     first time it succeeds, so compaction.get_context_limit() — which doesn't
     have direct access to base_url — sees the real limit instead of the stale
@@ -617,22 +630,28 @@ def _fetch_custom_model_limit(base_url: str, model: str, api_key: str) -> int | 
         )
         with urllib.request.urlopen(req, timeout=3) as resp:
             data = json.loads(resp.read())
+        served_limits = []
         for entry in data.get("data", []):
-            mid = entry.get("id", "")
-            limit = entry.get("max_model_len") or entry.get("context_window")
+            limit = _listed_limit(entry, "max_model_len", "context_window")
             if limit:
-                cache[mid] = int(limit)
+                served_limits.append(limit)
+            else:
+                limit = _listed_limit(entry, "context_length", "max_input_tokens")
+            if limit:
+                cache[entry.get("id", "")] = limit
         result = _cached_custom_limit(cache, model)
         if result is None:
             # The endpoint answered but doesn't describe this model (llama-server
-            # and LiteLLM report no max_model_len): remember that, or /models is
-            # re-fetched before every call.
+            # reports no limit): remember that, or /models is re-fetched
+            # before every call.
             _custom_ctx_skip_until[(base_url, model)] = math.inf
         # Backfill provider-level default with the most conservative value seen.
         # Compaction reads PROVIDERS[provider]['context_limit'] without knowing
         # base_url, so this makes the threshold see the real limit.
-        if cache:
-            PROVIDERS.setdefault("custom", {})["context_limit"] = min(cache.values())
+        # Gateway catalogs (context_length, max_input_tokens) are left out: the
+        # smallest of hundreds of models says nothing about the one in use.
+        if served_limits:
+            PROVIDERS.setdefault("custom", {})["context_limit"] = min(served_limits)
         return result
     except Exception:
         _custom_ctx_skip_until[(base_url, model)] = (
