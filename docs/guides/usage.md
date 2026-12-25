@@ -215,6 +215,30 @@ IDs have no price entry, so `/cost` records tokens but estimates $0, and the
 context window is the gateway default of 128k (raise it with
 `/config context_window=<N>`).
 
+### TrustedRouter (700+ models, one key)
+
+[TrustedRouter](https://trustedrouter.com) is an LLM router with 700+ models
+behind one OpenAI-compatible endpoint (`https://api.trustedrouter.com/v1`). Its
+gateways run in attested confidential computing. Get a key at
+[trustedrouter.com/console/api-keys](https://trustedrouter.com/console/api-keys);
+docs are at [trustedrouter.com/docs](https://trustedrouter.com/docs).
+
+```bash
+export TRUSTEDROUTER_API_KEY=...          # or: /config trustedrouter_api_key=...
+
+cheetahclaws --model trustedrouter/deepseek/deepseek-v4-flash
+cheetahclaws --model trustedrouter/anthropic/claude-sonnet-5.6
+cheetahclaws --model trustedrouter/openai/gpt-6.2-sol
+cheetahclaws --model trustedrouter/z-ai/glm-5.4
+```
+
+As with OpenRouter, the first segment (`trustedrouter`) is the provider and
+everything after it is sent verbatim as the `<vendor>/<model>` model ID. The
+`/model` picker suggests a short list, but any chat model ID from the public
+list at `https://api.trustedrouter.com/v1/models` works. IDs without an entry
+in the built-in price table are counted in tokens but estimated at $0 in
+`/cost`; `/config context_window=<N>` sets a model's full context window.
+
 ### LiteLLM (AWS Bedrock / Azure / Vertex AI)
 
 Use the `litellm/` prefix when the upstream needs auth that's painful to

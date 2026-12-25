@@ -12,6 +12,7 @@ Supported providers:
   openrouter — OpenRouter (openrouter/deepseek/deepseek-v4-flash, ...)
   requesty   — Requesty (requesty/openai/gpt-4o-mini, requesty/claude-sonnet-4-6, ...)
   runcrate   — Runcrate (runcrate/deepseek-ai/DeepSeek-V4.1-Flash, runcrate/zai-org/GLM-5.3, ...)
+  trustedrouter — TrustedRouter (trustedrouter/deepseek/deepseek-v4-flash, trustedrouter/anthropic/claude-sonnet-5.6, ...)
   minimax    — MiniMax (MiniMax-Text-01, abab6.5s-chat, ...)
   ollama     — Local Ollama (llama3.3, qwen2.5-coder, ...)
   lmstudio   — Local LM Studio (any loaded model)
@@ -25,7 +26,7 @@ Model string formats:
   "openrouter/<vendor>/<model>"  multi-level path: the first segment is the
   provider, everything after it is passed through as the upstream model ID
   (e.g. "openrouter/deepseek/deepseek-v4-flash"). Also used by nim/, requesty/,
-  runcrate/ and litellm/.
+  runcrate/, trustedrouter/ and litellm/.
   "openrouter/<vendor>/<model>@<provider>[/<quant>]"  optional routing suffix:
   pins the secondary OpenRouter provider (and quantization level) via the
   `provider` request body, keeping the model field a real model ID.
@@ -190,6 +191,36 @@ PROVIDERS: dict[str, dict] = {
             "Qwen/Qwen3.8-Flash",
             "moonshotai/Kimi-K2.6",
             "openai/gpt-oss-120b",
+        ],
+    },
+    # TrustedRouter: LLM router with 700+ models behind one OpenAI-compatible
+    # endpoint; its gateways run in attested confidential computing. Get a key at
+    # https://trustedrouter.com/console/api-keys. Model IDs are <vendor>/<model>
+    # paths (full list at GET https://api.trustedrouter.com/v1/models), passed
+    # through verbatim after the first segment:
+    #   /model trustedrouter/deepseek/deepseek-v4-flash
+    "trustedrouter": {
+        "type":       "openai",
+        "api_key_env": "TRUSTEDROUTER_API_KEY",
+        "base_url":   "https://api.trustedrouter.com/v1",
+        "context_limit": 128000,
+        "max_completion_tokens": 16384,
+        "models": [
+            "deepseek/deepseek-v4-flash",
+            "deepseek/deepseek-v4-pro",
+            "anthropic/claude-opus-5.6",
+            "anthropic/claude-sonnet-5.6",
+            "openai/gpt-6.3-astra",
+            "openai/gpt-6.2-sol",
+            "google/gemini-4-neon",
+            "google/gemini-3.8-flash",
+            "x-ai/grok-4.7",
+            "qwen/qwen4-max",
+            "moonshotai/kimi-k3.1-pro",
+            "z-ai/glm-5.4",
+            "mistralai/mistral-large-4",
+            "meta/muse-spark-1.3",
+            "minimax/minimax-m4",
         ],
     },
     "minimax": {
